@@ -52,7 +52,7 @@ The Python package is initially an offline analytical workspace. It is not a req
 - `packages/ui`: reusable presentation components.
 - `packages/types`: shared TypeScript contracts where a type is genuinely shared.
 - `analytics-python`: offline statistical analysis, forecasting experiments, and model evaluation.
-- `docs`: architecture, data model, analytics, and privacy documentation.
+- `docs`: architecture, data model, design system, analytics, and privacy documentation.
 - `tests`: cross-package or end-to-end tests when needed.
 
 Package boundaries should follow actual dependencies. Avoid duplicating domain types across packages or creating abstractions without a concrete use case.
@@ -85,7 +85,7 @@ The Python package is used for reproducible analysis and evaluation. It may cons
 - Account balance changes must be traceable to recorded operations.
 - Deletion, correction, and reversal behavior must be explicitly defined in the data model.
 
-The detailed schema and invariants belong in [database.md](./database.md).
+The detailed schema and invariants belong in [database.md](./database.md). Approved visual tokens and interface principles belong in [design-system.md](./design-system.md).
 
 ## 7. Analytics approach
 
