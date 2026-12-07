@@ -1,5 +1,5 @@
 import type { Category, TransactionBundle } from "./types";
-import { assertPositiveMinorAmount } from "./money";
+import { assertPositiveMinorAmount, assertSafeMinorAmount } from "./money";
 
 export class DomainValidationError extends Error {
   readonly code: string;
