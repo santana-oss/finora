@@ -18,9 +18,16 @@ export function validateTransactionBundle(
   const { transaction, entries } = bundle;
   assertPositiveMinorAmount(transaction.amountMinor);
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(transaction.occurredOn)) {
-    throw new DomainValidationError("INVALID_DATE", "Operation date must use YYYY-MM-DD.");
+  const dateParts = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(transaction.occurredOn);
+  if (!dateParts) throw new DomainValidationError("INVALID_DATE", "Operation date must use YYYY-MM-DD.");
+  const year = Number(dateParts[1]);
+  const month = Number(dateParts[2]);
+  const day = Number(dateParts[3]);
+  const parsedDate = new Date(Date.UTC(year, month - 1, day));
+  if (parsedDate.getUTCFullYear() !== year || parsedDate.getUTCMonth() !== month - 1 || parsedDate.getUTCDate() !== day) {
+    throw new DomainValidationError("INVALID_DATE", "Operation date is not a valid calendar date.");
   }
+  for (const entry of entries) assertPositiveMinorAmount(entry.amountMinor, "entry.amountMinor");
 
   if (transaction.transactionType === "income" || transaction.transactionType === "expense") {
     if (!transaction.categoryId) {
