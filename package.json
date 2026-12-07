@@ -1,0 +1,14 @@
+{
+  "name": "finora",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:core": "vitest run packages/core/src"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.0"
+  }
+}
