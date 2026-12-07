@@ -17,7 +17,7 @@ The product is designed around financial records, transparent calculations, desc
 - **Shared domain logic:** financial rules and calculations must behave consistently across web and desktop.
 - **Platform-specific persistence:** web and desktop use different storage adapters behind shared interfaces.
 - **Exact monetary arithmetic:** amounts are represented as integer kopecks. Floating-point arithmetic must not be used for persisted monetary values or financial totals.
-- **Testability:** domain calculations and persistence behavior require automated tests.
+- **Testability:** domain calculations and persistence behavior require automated tests.\n- **Responsive experience:** perceived speed, predictable interaction, accessibility, and stable layouts are architectural quality requirements, not post-release polish.
 - **Separation of concerns:** UI, domain rules, persistence, and analytical experiments remain independently maintainable.
 
 ## 3. High-level system
@@ -85,7 +85,7 @@ The Python package is used for reproducible analysis and evaluation. It may cons
 - Account balance changes must be traceable to recorded operations.
 - Deletion, correction, and reversal behavior must be explicitly defined in the data model.
 
-The detailed schema and invariants belong in [database.md](./database.md). Approved visual tokens and interface principles belong in [design-system.md](./design-system.md).
+The detailed schema and invariants belong in [database.md](./database.md). Approved visual tokens and interface principles belong in [design-system.md](./design-system.md). Interaction, performance, motion, and accessibility requirements are defined in [ux-principles.md](./ux-principles.md).
 
 ## 7. Analytics approach
 
@@ -114,7 +114,7 @@ Until then, the interface and documentation must clearly label this capability a
 
 See [privacy.md](./privacy.md) for the status and verification requirements.
 
-## 9. Quality gates
+## 9. User experience quality\n\nFinora must feel calm, responsive, and predictable across web and desktop. The UI must not block on storage or expensive analytics, must preserve entered data after recoverable errors, and must only confirm a financial write after durable storage succeeds. Motion is subtle and respects reduced-motion preferences. Performance targets will be measured on the first vertical slice and representative datasets rather than guessed in advance. See [ux-principles.md](./ux-principles.md).\n\n## 10. Quality gates
 
 A feature is not complete until relevant checks pass:
 
@@ -125,6 +125,6 @@ A feature is not complete until relevant checks pass:
 - Build checks for supported targets.
 - Documentation updates for architectural or data-contract changes.
 
-## 10. Architecture decision process
+## 11. Architecture decision process
 
 Material decisions should be recorded with context, decision, alternatives considered, and consequences. Avoid introducing a framework, service, or dependency without a documented product or engineering need.
