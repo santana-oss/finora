@@ -114,7 +114,11 @@ Until then, the interface and documentation must clearly label this capability a
 
 See [privacy.md](./privacy.md) for the status and verification requirements.
 
-## 9. User experience quality\n\nFinora must feel calm, responsive, and predictable across web and desktop. The UI must not block on storage or expensive analytics, must preserve entered data after recoverable errors, and must only confirm a financial write after durable storage succeeds. Motion is subtle and respects reduced-motion preferences. Performance targets will be measured on the first vertical slice and representative datasets rather than guessed in advance. See [ux-principles.md](./ux-principles.md).\n\n## 10. Quality gates
+## 9. User experience quality
+
+Finora must feel calm, responsive, and predictable across web and desktop. The UI must not block on storage or expensive analytics, must preserve entered data after recoverable errors, and must only confirm a financial write after durable storage succeeds. Motion is subtle and respects reduced-motion preferences. Performance targets will be measured on the first vertical slice and representative datasets rather than guessed in advance. See [ux-principles.md](./ux-principles.md).
+
+## 10. Quality gates
 
 A feature is not complete until relevant checks pass:
 
