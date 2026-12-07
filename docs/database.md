@@ -97,7 +97,7 @@ Entry structure is determined by the parent transaction:
 
 - Every entry must reference an existing transaction and account.
 - A transaction and its complete entry set must be created or changed atomically.
-- A transaction must not become posted until its full, valid entry set exists.
+- A transaction must not become posted until its full, valid entry set exists. Posted events are immutable; corrections use void-and-replace.
 - Planned transactions may be edited with their entries in one atomic operation. Planned entries do not affect actual balances.
 - Posted transactions are immutable. To correct a posted event, void the original and create a replacement in one atomic workflow. This preserves the history of what was recorded and corrected.
 - Voiding a posted transaction retains its entries, but those entries no longer affect actual balances or actual analytics.
