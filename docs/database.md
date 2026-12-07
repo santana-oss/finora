@@ -1,11 +1,11 @@
 # Finora Data Model
 
-**Status:** Proposed model with product decisions confirmed  
-**Version:** 0.2.0  
+**Status:** Proposed model with ledger design and physical storage drafts  
+**Version:** 0.3.0  
 **Last updated:** 2026-12-07  
 **Scope:** Initial single-user, RUB-only release
 
-This document defines the first relational data model for Finora. It is a design proposal, not an implemented or tested database schema. Physical SQLite and IndexedDB schemas must be derived from this model and covered by migrations and tests.
+This document defines the first relational data model for Finora. It is a design proposal, not an implemented or tested database schema. The physical SQLite and IndexedDB drafts are documented in [sqlite-schema.sql](./sqlite-schema.sql) and [indexeddb-schema.md](./indexeddb-schema.md). They are design artifacts, not implemented or tested storage adapters.
 
 ## 1. Design goals
 
@@ -58,38 +58,50 @@ A category's type must match the type of transaction that references it. Parent 
 
 ### 2.3 Transaction
 
-A transaction is one financial event. The initial model supports three kinds: income, expense, and transfer.
+A transaction is one financial event. The initial model supports three kinds: income, expense, and transfer. It describes the event itself; the account-side effects are stored separately in Transaction Entries.
 
 | Field | Type / rule | Notes |
 |---|---|---|
 | id | UUID, primary key | Stable identifier |
 | transaction_type | Enum | income, expense, transfer |
-| amount_minor | Positive integer | Amount in kopecks; never store a signed amount |
-| account_id | UUID, nullable FK to Account | Required for income and expense; null for transfer |
-| category_id | UUID, nullable FK to Category | Required for income and expense; null for transfer |
-| source_account_id | UUID, nullable FK to Account | Required only for transfer |
-| destination_account_id | UUID, nullable FK to Account | Required only for transfer |
+| amount_minor | Positive integer | Event amount in kopecks |
+| category_id | UUID, nullable FK to Category | Required for income/expense; null for transfer |
 | occurred_on | Local calendar date | Date the event happened or is planned to happen |
 | description | Text, nullable | User note or description |
 | status | Enum | planned, posted, or void |
 | created_at | UTC timestamp | Record creation time |
 | updated_at | UTC timestamp | Last modification time |
 
-#### Transaction invariants
+### 2.4 Transaction Entry
 
-- amount_minor must be greater than zero.
-- For income: account_id and category_id are required; transfer account fields must be null; category type must be income.
-- For expense: account_id and category_id are required; transfer account fields must be null; category type must be expense.
-- For transfer: source_account_id and destination_account_id are required and must differ; account_id and category_id must be null.
-- All referenced accounts must exist. Archived accounts may remain valid for historical records.
-- A planned transaction is an intended future operation. It is excluded from actual account balances, actual income/expense totals, and budget actuals. It may be included in clearly labeled planned cash-flow views and forecasts.
-- A planned transaction can be marked posted when it actually occurs, or void if it is cancelled. Posting it makes it part of actual balances and analytics.
-- A void transaction does not affect balances, budgets, or analytics.
-- A transfer is one event with two account effects: decrease source balance and increase destination balance by the same amount. It is neither income nor expense.
-- Editing a posted transaction must update the record atomically and recalculate affected derived views. A future audit-history feature may preserve revisions; it is not part of this initial schema.
-- Future-dated records should normally be created with status planned. A posted transaction represents an operation that has actually occurred, even if the user enters it later with its historical occurred_on date.
+A Transaction Entry represents one account-side effect of a transaction.
 
-The database must enforce rules that can be expressed with foreign keys, NOT NULL, CHECK, and unique constraints. Cross-table rules, such as category type matching transaction type, must also be enforced in the domain layer and tested. If needed, database triggers may provide an additional integrity layer.
+| Field | Type / rule | Notes |
+|---|---|---|
+| id | UUID, primary key | Stable identifier |
+| transaction_id | UUID, required FK to Transaction | Parent financial event |
+| account_id | UUID, required FK to Account | Account affected |
+| direction | Enum | inflow or outflow |
+| amount_minor | Positive integer | Amount in kopecks |
+| created_at | UTC timestamp | Entry creation time |
+
+Entry structure is determined by the parent transaction:
+
+- Income: exactly one entry, direction inflow, amount equal to the transaction amount.
+- Expense: exactly one entry, direction outflow, amount equal to the transaction amount.
+- Transfer: exactly two entries, one outflow and one inflow, each equal to the transaction amount. The two entries must reference different accounts.
+- A transaction cannot contain duplicate entries for the same account.
+- Transaction Entries are the sole source of account balance movements. Do not also apply transaction-level amounts directly to balances.
+
+#### Ledger integrity and lifecycle
+
+- Every entry must reference an existing transaction and account.
+- A transaction and its complete entry set must be created or changed atomically.
+- A transaction must not become posted until its full, valid entry set exists.
+- Planned transactions may be edited with their entries in one atomic operation. Planned entries do not affect actual balances.
+- Posted transactions are immutable. To correct a posted event, void the original and create a replacement in one atomic workflow. This preserves the history of what was recorded and corrected.
+- Voiding a posted transaction retains its entries, but those entries no longer affect actual balances or actual analytics.
+- The application domain layer validates entry count, directions, matching amounts, distinct transfer accounts, category type, and account/category references. SQLite adds constraints and posting-time triggers where possible. IndexedDB relies on the shared domain validation and atomic multi-store transactions.
 
 ### 2.4 Budget
 
@@ -126,11 +138,13 @@ A completed goal remains editable. The user may change its name, target amount, 
 
 ## 3. Balance and analytics rules
 
-For an account, the actual balance at a selected date is:
+For an account A, the actual balance at date D is:
 
-Opening balance + posted income - posted expenses - outgoing posted transfers + incoming posted transfers.
+Opening balance + sum(posted inflow entries) - sum(posted outflow entries).
 
-Only transactions with occurred_on on or before the selected date and status = posted are included. Planned transactions are excluded from actual balances, even when their planned date is on or before the selected date. They may be included in separate planned-balance or forecast views, clearly labeled as projections rather than actual balances.
+Include an entry only when its parent transaction has status = posted and occurred_on is on or before D. Planned and void transactions are excluded. Planned entries may be included in a separate projected balance, clearly labeled as a forecast rather than an actual balance.
+
+This is the single canonical balance rule for every transaction type. Income, expense, and transfer logic must not be added again as separate balance adjustments, because that would double-count the entry effects.
 
 For a period:
 - Actual income includes posted income transactions.
@@ -145,8 +159,9 @@ All calculations must use integer kopecks internally. Formatting into RUB is a p
 
 ## 4. Relationships
 
-- One Account has many income and expense Transactions.
-- One Account can be the source of many Transfers and the destination of many Transfers.
+- One Transaction has one or two Transaction Entries, according to its type.
+- One Account has many Transaction Entries.
+- One Transaction Entry belongs to exactly one Transaction and one Account.
 - One Category can classify many income or expense Transactions.
 - One Category can have a parent Category and multiple child Categories.
 - One expense Category, whether parent or leaf, can have many monthly Budgets.
@@ -155,7 +170,7 @@ All calculations must use integer kopecks internally. Formatting into RUB is a p
 ## 5. Deletion and history policy
 
 - Accounts and categories referenced by historical transactions should be archived, not hard-deleted.
-- Transactions should be voided rather than physically deleted once posted.
+- Posted transactions and their entries are immutable and should not be physically deleted. Corrections use void-and-replace.
 - Budgets and goals may be deleted while they are still drafts or unused; behavior after use must be defined in application workflows.
 - Foreign keys should use restrictive deletion behavior for financial history.
 - Any future import or synchronization feature must define idempotency and duplicate detection before implementation.
@@ -211,8 +226,21 @@ Before the physical schema is considered complete, tests must verify at least:
 - Planned transactions do not affect actual balances, actual income/expense totals, or budget actuals.
 - Posting a planned transaction includes it in actual calculations exactly once.
 - Voiding a planned or posted transaction excludes it from actual calculations.
+- Income, expense, and transfer entries follow their required count/direction/amount patterns.
 - Transfers affect source and destination balances equally and do not affect income or expense totals.
+- Posted financial events are immutable; corrections void the original and create a replacement.
+- A transaction cannot be posted before its complete valid entry set exists.
 - Parent-category budget actuals include descendant expenses; leaf-category budgets include only their own category.
 - Parent and child budgets can coexist without being combined into a misleading aggregate.
 - Completed goals can be edited and reopened.
 - All money calculations remain exact in integer kopecks.
+
+## 11. Physical storage drafts
+
+The initial physical storage designs are:
+
+- [SQLite schema](./sqlite-schema.sql): relational tables, foreign keys, CHECK constraints, indexes, category/budget validation triggers, and posting-time ledger validation.
+- [IndexedDB schema](./indexeddb-schema.md): object stores, compound indexes, atomic multi-store write workflows, and application-enforced referential integrity.
+
+The two adapters must implement the same domain contract even though IndexedDB does not provide relational constraints. Both must use the shared finance core for validation and calculation semantics.
+
