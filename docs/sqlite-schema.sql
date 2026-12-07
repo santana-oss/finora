@@ -1,7 +1,8 @@
 -- Finora initial SQLite schema
--- Design artifact: review before using in a production build.
--- Requires SQLite with foreign-key support. Enable PRAGMA foreign_keys = ON
--- on every connection. Store timestamps as UTC ISO-8601 text and dates as YYYY-MM-DD.
+-- Design artifact; review and test before production use.
+-- Enable PRAGMA foreign_keys = ON for every connection.
+-- UUIDs are TEXT. Dates are YYYY-MM-DD. Timestamps are UTC ISO-8601.
+-- Monetary values are integer kopecks in SQLite INTEGER (signed 64-bit).
 
 PRAGMA foreign_keys = ON;
 
@@ -49,8 +50,6 @@ CREATE TABLE transactions (
   )
 );
 
--- A transaction entry is one account-side effect of a financial event.
--- Income: one inflow. Expense: one outflow. Transfer: one outflow + one inflow.
 CREATE TABLE transaction_entries (
   id TEXT PRIMARY KEY NOT NULL,
   transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE RESTRICT,
@@ -92,20 +91,15 @@ CREATE TABLE financial_goals (
   updated_at TEXT NOT NULL
 );
 
-CREATE INDEX idx_transactions_date_status
-  ON transactions (occurred_on, status);
-CREATE INDEX idx_transactions_category_date_status
-  ON transactions (category_id, occurred_on, status);
-CREATE INDEX idx_entries_account
-  ON transaction_entries (account_id, transaction_id);
-CREATE INDEX idx_entries_transaction
-  ON transaction_entries (transaction_id);
-CREATE INDEX idx_categories_parent
-  ON categories (parent_id);
-CREATE INDEX idx_budgets_period
-  ON budgets (period);
+CREATE INDEX idx_transactions_date_status ON transactions (occurred_on, status);
+CREATE INDEX idx_transactions_category_date_status ON transactions (category_id, occurred_on, status);
+CREATE INDEX idx_transactions_type_date_status ON transactions (transaction_type, occurred_on, status);
+CREATE INDEX idx_entries_account ON transaction_entries (account_id, transaction_id);
+CREATE INDEX idx_entries_transaction ON transaction_entries (transaction_id);
+CREATE INDEX idx_categories_parent ON categories (parent_id);
+CREATE INDEX idx_budgets_period ON budgets (period);
 
--- Category hierarchy integrity: same type, no cycles.
+-- Category hierarchy: parent and child types must match.
 CREATE TRIGGER categories_parent_type_insert
 BEFORE INSERT ON categories
 WHEN NEW.parent_id IS NOT NULL
@@ -146,7 +140,21 @@ BEGIN
   END;
 END;
 
--- Budgets may target parent or leaf categories, but only expense categories.
+-- Prevent changing category type when it would invalidate existing references.
+CREATE TRIGGER categories_type_in_use
+BEFORE UPDATE OF category_type ON categories
+WHEN NEW.category_type <> OLD.category_type
+BEGIN
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
+      THEN RAISE(ABORT, 'cannot change category type while transactions reference it')
+    WHEN EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id) AND NEW.category_type <> 'expense'
+      THEN RAISE(ABORT, 'budget category must remain an expense category')
+    WHEN EXISTS (SELECT 1 FROM categories WHERE parent_id = OLD.id AND category_type <> NEW.category_type)
+      THEN RAISE(ABORT, 'category type conflicts with child categories')
+  END;
+END;
+
 CREATE TRIGGER budgets_expense_category_insert
 BEFORE INSERT ON budgets
 BEGIN
@@ -165,7 +173,6 @@ BEGIN
   END;
 END;
 
--- Category type must agree with the transaction type.
 CREATE TRIGGER transactions_category_type_insert
 BEFORE INSERT ON transactions
 WHEN NEW.category_id IS NOT NULL
@@ -188,11 +195,18 @@ BEGIN
   END;
 END;
 
--- Check the complete set of entries whenever a transaction becomes posted.
--- The application must create/update a transaction and its entries in one SQL transaction.
+-- A new event must first be inserted as planned. Entries are then written,
+-- and the event is promoted to posted only after its full entry set validates.
+CREATE TRIGGER transactions_no_direct_post_insert
+BEFORE INSERT ON transactions
+WHEN NEW.status = 'posted'
+BEGIN
+  SELECT RAISE(ABORT, 'insert transaction as planned, add entries, then post');
+END;
+
 CREATE TRIGGER transactions_validate_posted
 BEFORE UPDATE OF status ON transactions
-WHEN NEW.status = 'posted'
+WHEN OLD.status = 'planned' AND NEW.status = 'posted'
 BEGIN
   SELECT CASE
     WHEN NEW.transaction_type = 'income' AND (
@@ -211,17 +225,62 @@ BEGIN
   END;
 END;
 
--- Posted transaction entries are changed only through an application-managed
--- atomic edit workflow. Revalidate the transaction before committing the edit.
--- Do not run ad-hoc row mutations against posted financial history.
+-- Once posted, event details are immutable. The only permitted update is
+-- status=void, preserving the original event and its entries for history.
+CREATE TRIGGER transactions_posted_immutable
+BEFORE UPDATE ON transactions
+WHEN OLD.status = 'posted'
+ AND (
+   NEW.status <> 'void'
+   OR NEW.transaction_type <> OLD.transaction_type
+   OR NEW.amount_minor <> OLD.amount_minor
+   OR NEW.category_id IS NOT OLD.category_id
+   OR NEW.occurred_on <> OLD.occurred_on
+   OR NEW.description IS NOT OLD.description
+   OR NEW.created_at <> OLD.created_at
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'posted transaction is immutable; void and replace it');
+END;
 
--- Canonical account balance query:
--- SELECT a.id, a.opening_balance_minor
---   + COALESCE(SUM(CASE
---       WHEN t.status = 'posted' AND t.occurred_on <= :as_of_date
---         THEN CASE e.direction WHEN 'inflow' THEN e.amount_minor ELSE -e.amount_minor END
---       ELSE 0 END), 0) AS balance_minor
+CREATE TRIGGER entries_insert_only_for_planned
+BEFORE INSERT ON transaction_entries
+WHEN (SELECT status FROM transactions WHERE id = NEW.transaction_id) IS NOT 'planned'
+BEGIN
+  SELECT RAISE(ABORT, 'entries can only be added to planned transactions');
+END;
+
+CREATE TRIGGER entries_update_only_for_planned
+BEFORE UPDATE ON transaction_entries
+WHEN (SELECT status FROM transactions WHERE id = OLD.transaction_id) IS NOT 'planned'
+BEGIN
+  SELECT RAISE(ABORT, 'entries of posted or void transactions are immutable');
+END;
+
+CREATE TRIGGER entries_delete_only_for_planned
+BEFORE DELETE ON transaction_entries
+WHEN (SELECT status FROM transactions WHERE id = OLD.transaction_id) IS NOT 'planned'
+BEGIN
+  SELECT RAISE(ABORT, 'entries of posted or void transactions are immutable');
+END;
+
+-- Canonical actual balance query for one account at :as_of_date:
+-- SELECT a.id,
+--        a.opening_balance_minor
+--        + COALESCE(SUM(CASE
+--            WHEN t.status = 'posted' AND t.occurred_on <= :as_of_date
+--              THEN CASE e.direction
+--                WHEN 'inflow' THEN e.amount_minor
+--                WHEN 'outflow' THEN -e.amount_minor
+--              END
+--            ELSE 0
+--          END), 0) AS balance_minor
 -- FROM accounts a
 -- LEFT JOIN transaction_entries e ON e.account_id = a.id
 -- LEFT JOIN transactions t ON t.id = e.transaction_id
+-- WHERE a.id = :account_id
 -- GROUP BY a.id;
+
+-- Actual income/expense totals must aggregate transactions by transaction_type
+-- and status/date, not sum both sides of transfer entries.
+-- Transfer entries are balance movements only and are excluded from P&L totals.
