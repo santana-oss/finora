@@ -103,7 +103,7 @@ Entry structure is determined by the parent transaction:
 - Voiding a posted transaction retains its entries, but those entries no longer affect actual balances or actual analytics.
 - The application domain layer validates entry count, directions, matching amounts, distinct transfer accounts, category type, and account/category references. SQLite adds constraints and posting-time triggers where possible. IndexedDB relies on the shared domain validation and atomic multi-store transactions.
 
-### 2.4 Budget
+### 2.5 Budget
 
 A budget sets a planned spending limit for an expense category in one calendar month. Budgets may be assigned to either a parent category or a leaf category.
 
@@ -120,7 +120,7 @@ A unique constraint on (category_id, period) prevents duplicate budgets for the 
 
 Parent and child budgets may coexist. In that case, the same expense can be reflected in the actuals of both its leaf-category budget and its ancestor-category budget. This is intentional: each budget measures a different scope. Finora must not add overlapping parent and child budget limits together as if they were independent parts of one total budget. Dashboard summaries must show the hierarchy or clearly distinguish category-level limits from an overall total.
 
-### 2.5 Financial goal
+### 2.6 Financial goal
 
 Represents a target amount the user wants to save or reach.
 
