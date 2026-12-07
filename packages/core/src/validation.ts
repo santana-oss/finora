@@ -1,5 +1,5 @@
 import type { Category, TransactionBundle } from "./types";
-import { assertPositiveMinorAmount, assertSafeMinorAmount } from "./money";
+import { assertPositiveMinorAmount } from "./money";
 
 export class DomainValidationError extends Error {
   readonly code: string;
@@ -18,7 +18,7 @@ export function validateTransactionBundle(
   const { transaction, entries } = bundle;
   assertPositiveMinorAmount(transaction.amountMinor);
 
-  const dateParts = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(transaction.occurredOn);
+  const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(transaction.occurredOn);
   if (!dateParts) throw new DomainValidationError("INVALID_DATE", "Operation date must use YYYY-MM-DD.");
   const year = Number(dateParts[1]);
   const month = Number(dateParts[2]);
